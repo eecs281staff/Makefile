@@ -55,8 +55,12 @@ REMOTE_PATH := eecs281_$(EXECUTABLE)_sync
 CXX         = g++
 
 # rule for creating objects
+# -MMD -MP writes a .d file next to each .o that lists the headers included by
+# the source file which lets editing a header flag the the objects that
+# use it for rebuild
+DEPFLAGS    = -MMD -MP
 %.o: %.cpp
-	$(CXX) $(CXXFLAGS) -c $*.cpp
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) -c $*.cpp
 
 # list of test drivers (with main()) for development
 TESTSOURCES = $(wildcard test*.cpp)
@@ -67,6 +71,8 @@ SOURCES     = $(wildcard *.cpp)
 SOURCES     := $(filter-out $(TESTSOURCES), $(SOURCES))
 # list of objects used in project
 OBJECTS     = $(SOURCES:%.cpp=%.o)
+# list of generated header dependency files
+DEPENDS     = $(OBJECTS:%.o=%.d)
 
 # Default Flags
 CXXFLAGS = -std=c++17 -Wconversion -Wall -Werror -Wextra -pedantic
@@ -144,6 +150,9 @@ else
 	$(CXX) $(CXXFLAGS) $(OBJECTS)
 endif
 
+# include the generated header dependencies (missing files are ignored)
+-include $(DEPENDS)
+
 # names of test executables
 TESTS       = $(TESTSOURCES:%.cpp=%)
 # Automatically generate any build rules for test*.cpp files
@@ -167,7 +176,7 @@ alltests: $(TESTS)
 # make clean - remove .o files, executables, tarball
 clean:
 	rm -Rf *.dSYM
-	rm -f $(OBJECTS) $(EXECUTABLE) $(EXECUTABLE)_debug
+	rm -f $(OBJECTS) $(DEPENDS) $(EXECUTABLE) $(EXECUTABLE)_debug
 	rm -f $(EXECUTABLE)_valgrind $(EXECUTABLE)_profile $(TESTS) perf.data* \
       $(PARTIAL_SUBMITFILE) $(FULL_SUBMITFILE) $(UNGRADED_SUBMITFILE)
 .PHONY: clean
@@ -221,6 +230,7 @@ endif
       -av \
       --delete \
       --exclude '*.o' \
+      --exclude '*.d' \
       --exclude '$(EXECUTABLE)' \
       --exclude '$(EXECUTABLE)_debug' \
       --exclude '$(EXECUTABLE)_valgrind' \
@@ -243,7 +253,6 @@ EECS281 Advanced Makefile Help
     1. Follow directions at each "TODO" in this file.
        a. Set EXECUTABLE equal to the name from the project specification.
        b. Set PROJECTFILE equal to the name of the source file with main()
-       c. Add any dependency rules specific to your files.
     2. Build, test, submit... repeat as necessary.
 
 * Preparing submissions
@@ -279,9 +288,7 @@ EECS281 Advanced Makefile Help
            $$ make test_input
            $$ make test3
            $$ make alltests        (this builds all test drivers)
-    C) If test drivers need special dependencies, they must be added
-       manually.
-    D) IMPORTANT: NO SOURCE FILES WITH NAMES THAT BEGIN WITH test WILL BE
+    C) IMPORTANT: NO SOURCE FILES WITH NAMES THAT BEGIN WITH test WILL BE
        ADDED TO ANY SUBMISSION TARBALLS.
 
 * Static Analysis support
@@ -301,33 +308,3 @@ export MAKEFILE_HELP
 help:
 	@echo "$$MAKEFILE_HELP"
 .PHONY: help
-
-#######################
-# TODO (begin) #
-#######################
-# individual dependencies for objects
-# Examples:
-# "Add a header file dependency"
-# project2.o: project2.cpp project2.h
-#
-# "Add multiple headers and a separate class"
-# HEADERS = some.h special.h header.h files.h
-# myclass.o: myclass.cpp myclass.h $(HEADERS)
-# project5.o: project5.cpp myclass.o $(HEADERS)
-#
-# SOME EXAMPLES
-#
-#test_thing: test_thing.cpp class.o functions.o
-#class.o: class.cpp class.h
-#functions.o: functions.cpp functions.h
-#project0.o: project0.cpp class.h functions.h
-#
-# THE COMPILER CAN GENERATE DEPENDENCIES FROM SOURCE CODE
-#
-# % g++ -std=c++17 -MM *.cpp
-#
-# ADD YOUR OWN DEPENDENCIES HERE
-
-######################
-# TODO (end) #
-######################
