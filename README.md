@@ -56,8 +56,6 @@ PROJECTFILE = main.cpp
 
 **Shortcut:** You can skip updating `PROJECTFILE` if your `main()` function is in one of these filenames: `main.cpp`, `project0.cpp`, `project1.cpp`, `project2.cpp`, `project3.cpp`, `project4.cpp`, or `<EXECUTABLE>.cpp`.
 
-If your project has additional dependencies, update the dependencies section at the bottom of the `Makefile`.
-
 You should be able to compile and run your main file.
 
 ```console
