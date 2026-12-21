@@ -54,14 +54,6 @@ REMOTE_PATH := eecs281_$(EXECUTABLE)_sync
 # designate which compiler to use
 CXX         = g++
 
-# rule for creating objects
-# -MMD -MP writes a .d file next to each .o that lists the headers included by
-# the source file which lets editing a header flag the the objects that
-# use it for rebuild
-DEPFLAGS    = -MMD -MP
-%.o: %.cpp
-	$(CXX) $(CXXFLAGS) $(DEPFLAGS) -c $*.cpp
-
 # list of test drivers (with main()) for development
 TESTSOURCES = $(wildcard test*.cpp)
 TESTSOURCES := $(filter-out $(PROJECTFILE),$(TESTSOURCES))
@@ -69,19 +61,38 @@ TESTSOURCES := $(filter-out $(PROJECTFILE),$(TESTSOURCES))
 # list of sources used in project
 SOURCES     = $(wildcard *.cpp)
 SOURCES     := $(filter-out $(TESTSOURCES), $(SOURCES))
-# list of objects used in project
-OBJECTS     = $(SOURCES:%.cpp=%.o)
-# list of generated header dependency files
-DEPENDS     = $(OBJECTS:%.o=%.d)
 
 # Default Flags
 CXXFLAGS = -std=c++17 -Wconversion -Wall -Werror -Wextra -pedantic
 
+# rules for creating objects
+# -MMD -MP writes a .d file next to each .o that lists the headers included by
+# the source file which lets editing a header flag the the objects that
+# use it for rebuild
+DEPFLAGS    = -MMD -MP
+%.release.o: %.cpp
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) -c $< -o $@
+%.debug.o: %.cpp
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) -c $< -o $@
+%.valgrind.o: %.cpp
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) -c $< -o $@
+%.profile.o: %.cpp
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) -c $< -o $@
+%.test.o: %.cpp
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) -c $< -o $@
+
+# list of objects for each build mode
+RELEASE_OBJECTS  = $(SOURCES:%.cpp=%.release.o)
+DEBUG_OBJECTS    = $(SOURCES:%.cpp=%.debug.o)
+VALGRIND_OBJECTS = $(SOURCES:%.cpp=%.valgrind.o)
+PROFILE_OBJECTS  = $(SOURCES:%.cpp=%.profile.o)
+
 # make debug - will compile sources with $(CXXFLAGS) -g3 and -fsanitize
 #              flags also defines DEBUG and _GLIBCXX_DEBUG
 debug: CXXFLAGS += -g3 -DDEBUG -fsanitize=address -fsanitize=undefined -D_GLIBCXX_DEBUG
-debug:
-	$(CXX) $(CXXFLAGS) $(SOURCES) -o $(EXECUTABLE)_debug
+debug: $(EXECUTABLE)_debug
+$(EXECUTABLE)_debug: $(DEBUG_OBJECTS)
+	$(CXX) $(CXXFLAGS) $(DEBUG_OBJECTS) -o $@
 .PHONY: debug
 
 # make release - will compile sources with $(CXXFLAGS) and the -O3 flag also
@@ -93,14 +104,16 @@ release: $(EXECUTABLE)
 # make valgrind - will compile sources with $(CXXFLAGS) -g3 suitable for
 #                 CAEN or WSL (DOES NOT WORK ON MACOS).
 valgrind: CXXFLAGS += -g3
-valgrind:
-	$(CXX) $(CXXFLAGS) $(SOURCES) -o $(EXECUTABLE)_valgrind
+valgrind: $(EXECUTABLE)_valgrind
+$(EXECUTABLE)_valgrind: $(VALGRIND_OBJECTS)
+	$(CXX) $(CXXFLAGS) $(VALGRIND_OBJECTS) -o $@
 .PHONY: valgrind
 
 # make profile - will compile "all" with $(CXXFLAGS) and the -g3 flag
 profile: CXXFLAGS += -g3
-profile:
-	$(CXX) $(CXXFLAGS) $(SOURCES) -o $(EXECUTABLE)_profile
+profile: $(EXECUTABLE)_profile
+$(EXECUTABLE)_profile: $(PROFILE_OBJECTS)
+	$(CXX) $(CXXFLAGS) $(PROFILE_OBJECTS) -o $@
 .PHONY: profile
 
 # make static - will perform static analysis in the matter currently used
@@ -137,36 +150,56 @@ all: debug release
 all: profile valgrind
 .PHONY: all
 
-$(EXECUTABLE): $(OBJECTS)
-ifeq ($(EXECUTABLE), $(MAKECMDGOALS))
-	@echo $(EXECUTABLE) is an invalid target, use \'make\' or \'make help\' to find a valid target
-	@exit 1
+# Stop 'make $(EXECUTABLE)', 'make $(EXECUTABLE)_debug' and similar before
+# anything compiles. These targets don't include the intended flags from their
+# build mode
+INVALID_GOALS = $(filter $(EXECUTABLE) $(EXECUTABLE)_debug $(EXECUTABLE)_valgrind \
+                  $(EXECUTABLE)_profile, $(MAKECMDGOALS))
+ifneq ($(INVALID_GOALS),)
+$(error $(INVALID_GOALS) is an invalid target, use 'make' or 'make help' to find a valid target)
 endif
+
+$(EXECUTABLE): $(RELEASE_OBJECTS)
 ifneq ($(EXECUTABLE), executable)
-	$(CXX) $(CXXFLAGS) $(OBJECTS) -o $(EXECUTABLE)
+	$(CXX) $(CXXFLAGS) $(RELEASE_OBJECTS) -o $(EXECUTABLE)
 else
 	@echo Edit EXECUTABLE variable in Makefile.
 	@echo Using default a.out.
-	$(CXX) $(CXXFLAGS) $(OBJECTS)
+	$(CXX) $(CXXFLAGS) $(RELEASE_OBJECTS)
 endif
+
+# names of test executables
+TESTS       = $(TESTSOURCES:%.cpp=%)
+# list of objects for the test executables, including the test drivers
+TEST_OBJECTS = $(SOURCES:%.cpp=%.test.o) $(TESTSOURCES:%.cpp=%.test.o)
+
+# list of objects for all builds
+ALL_OBJECTS = $(RELEASE_OBJECTS) $(DEBUG_OBJECTS) $(VALGRIND_OBJECTS) \
+              $(PROFILE_OBJECTS) $(TEST_OBJECTS)
+# list of generated header dependency files
+DEPENDS     = $(ALL_OBJECTS:%.o=%.d)
 
 # include the generated header dependencies (missing files are ignored)
 -include $(DEPENDS)
 
-# names of test executables
-TESTS       = $(TESTSOURCES:%.cpp=%)
 # Automatically generate any build rules for test*.cpp files
 define make_tests
     ifeq ($$(PROJECTFILE),)
 	    @echo Edit PROJECTFILE variable to .cpp file with main\(\)
 	    @exit 1
     endif
+    # project sources without the file with the project's main()
     SRCS = $$(filter-out $$(PROJECTFILE), $$(SOURCES))
-    OBJS = $$(SRCS:%.cpp=%.o)
-    HDRS = $$(wildcard *.h *.hpp)
+    # test objects for those sources and the test driver's object
+    OBJS = $$(SRCS:%.cpp=%.test.o) $(1).test.o
+    # make also passes these flags to the objects that the test uses
     $(1): CXXFLAGS += -g3 -DDEBUG
-    $(1): $$(OBJS) $$(HDRS) $(1).cpp
-	$$(CXX) $$(CXXFLAGS) $$(OBJS) $(1).cpp -o $(1)
+    # make rebuilds only the objects that are out of date
+    $(1): $$(OBJS)
+    # using $^ instead of OBJS because OBJS is reassigned for each test in the
+    # loop below, and the recipe is expanded only after the loop ends, so all
+    # targets would use the last test's OBJS
+	$$(CXX) $$(CXXFLAGS) $$^ -o $(1)
 endef
 $(foreach test, $(TESTS), $(eval $(call make_tests, $(test))))
 
@@ -176,7 +209,7 @@ alltests: $(TESTS)
 # make clean - remove .o files, executables, tarball
 clean:
 	rm -Rf *.dSYM
-	rm -f $(OBJECTS) $(DEPENDS) $(EXECUTABLE) $(EXECUTABLE)_debug
+	rm -f $(ALL_OBJECTS) $(DEPENDS) $(EXECUTABLE) $(EXECUTABLE)_debug
 	rm -f $(EXECUTABLE)_valgrind $(EXECUTABLE)_profile $(TESTS) perf.data* \
       $(PARTIAL_SUBMITFILE) $(FULL_SUBMITFILE) $(UNGRADED_SUBMITFILE)
 .PHONY: clean
